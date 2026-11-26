@@ -251,7 +251,13 @@ function isoToday() {
 function initialDate() {
 	const t = isoToday();
 	const s = CONFIG.startDate;
-	return (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s > t) ? s : t;
+	const base = (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s > t) ? s : t;
+	// §Giorno dal link 2026-12-05 — `?giorno=AAAA-MM-GG` nel link (es. inserzioni TikTok
+	// Myers → 12/12) apre il calendario su quel giorno. Ignorato se non valido o se è
+	// prima del giorno di partenza normale: gli altri giorni restano raggiungibili.
+	let g = '';
+	try { g = new URLSearchParams(location.search).get('giorno') || ''; } catch (e) { g = ''; }
+	return (/^\d{4}-\d{2}-\d{2}$/.test(g) && g > base) ? g : base;
 }
 function isoAddDays(iso, n) {
 	const d = new Date(iso + 'T00:00:00');
