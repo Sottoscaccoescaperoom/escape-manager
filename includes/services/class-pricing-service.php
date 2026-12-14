@@ -25,12 +25,88 @@ final class Pricing_Service {
 	/** Tipi evento che richiedono il nome del festeggiato e danno diritto allo sconto "1 gratis". */
 	public const CELEBRATIONS = array( 'compleanno', 'addio_celibato', 'addio_nubilato' );
 
-	/** Prezzo per adulto in base alla dimensione del gruppo PAGANTE (adulti + ragazzi ridotti). */
-	public function price_per_adult( int $group_size ): int {
-		if ( $group_size >= 4 ) return (int) em_setting( 'em_price_adult_4plus', 2200 );
-		if ( $group_size === 3 ) return (int) em_setting( 'em_price_adult_3', 2500 );
-		if ( $group_size === 2 ) return (int) em_setting( 'em_price_adult_2', 3000 );
-		return (int) em_setting( 'em_price_adult_4plus', 2200 );
+	/**
+	 * Prezzo per adulto in base alla dimensione del gruppo PAGANTE (adulti + ragazzi ridotti).
+	 * Con stanza e giornata applica anche la tariffa propria della stanza (vedi room_price_floor).
+	 */
+	public function price_per_adult( int $group_size, int $room_id = 0, string $giornata = '' ): int {
+		if ( $group_size >= 4 ) $fascia = (int) em_setting( 'em_price_adult_4plus', 2200 );
+		elseif ( $group_size === 3 ) $fascia = (int) em_setting( 'em_price_adult_3', 2500 );
+		elseif ( $group_size === 2 ) $fascia = (int) em_setting( 'em_price_adult_2', 3000 );
+		else $fascia = (int) em_setting( 'em_price_adult_4plus', 2200 );
+		$stanza = $this->room_price_floor( $room_id, $giornata );
+		return null === $stanza ? $fascia : max( $stanza, $fascia );
+	}
+
+	/**
+	 * ══════════════════════════════════════════════════════════════════════
+	 * §Myers a 25 € 2026-12-14 — TARIFFA PER STANZA, DA UNA GIORNATA IN POI.
+	 * ══════════════════════════════════════════════════════════════════════
+	 *
+	 * Deciso dal titolare il 14/12: «da lunedì 21 dicembre il prezzo per
+	 * Michael Myers sarà di 25 euro a persona, minimo 4 persone; fino a
+	 * domenica resta 22».
+	 *
+	 * Impostazione `em_room_price_rules`: elenco di
+	 * { room_id, from: 'YYYY-MM-DD', cents } — da quella GIORNATA OPERATIVA in
+	 * poi, in quella stanza, si paga almeno `cents` a persona. È un pavimento
+	 * sulle fasce, non le sostituisce: in due si pagano comunque i 30 €.
+	 *
+	 * ⚠️ Lo stesso numero è scritto nel gestionale (`lib/pricing/turno.ts`,
+	 *    TARIFFE_STANZA), che rifà il conto al check-in: vanno cambiati insieme.
+	 * ⚠️ Il preventivo si calcola al momento della prenotazione e il totale
+	 *    resta salvato: chi aveva già prenotato a 22 € non viene toccato.
+	 */
+	public function room_price_floor( int $room_id, string $giornata ): ?int {
+		if ( $room_id <= 0 || '' === $giornata ) {
+			return null;
+		}
+		$regole = em_setting( 'em_room_price_rules', array(
+			array( 'room_id' => 9, 'from' => '2026-12-21', 'cents' => 2500 ), // Michael Myers
+		) );
+		if ( ! is_array( $regole ) ) {
+			return null;
+		}
+		$trovata = null;
+		foreach ( $regole as $r ) {
+			$r = (array) $r;
+			if ( (int) ( $r['room_id'] ?? 0 ) !== $room_id ) continue;
+			$dal = (string) ( $r['from'] ?? '' );
+			if ( '' !== $dal && $giornata < $dal ) continue;
+			$cents = (int) ( $r['cents'] ?? 0 );
+			if ( $cents > 0 ) $trovata = $cents;
+		}
+		return $trovata;
+	}
+
+	/**
+	 * Giornata OPERATIVA del turno (YYYY-MM-DD, fuso EM): le fasce prima delle
+	 * 05:00 appartengono alla serata prima, come nel gestionale.
+	 *
+	 * Accetta `start_datetime` con fuso (ISO del widget, «2026-12-21T00:30:00+01:00»)
+	 * o senza (orario UTC del blocco, «2026-12-20 23:30:00»); in mancanza usa
+	 * `game_date` così com'è.
+	 */
+	public function giornata_operativa( array $in ): string {
+		$tz    = new \DateTimeZone( (string) em_setting( 'em_timezone', 'Europe/Rome' ) ?: 'Europe/Rome' );
+		$start = trim( (string) ( $in['start_datetime'] ?? '' ) );
+		if ( '' !== $start ) {
+			try {
+				$ha_fuso = (bool) preg_match( '/(Z|[+-]\d{2}:?\d{2})$/', $start );
+				$dt      = $ha_fuso
+					? new \DateTimeImmutable( $start )
+					: new \DateTimeImmutable( $start, new \DateTimeZone( 'UTC' ) );
+				$dt = $dt->setTimezone( $tz );
+				if ( (int) $dt->format( 'G' ) < 5 ) {
+					$dt = $dt->modify( '-1 day' );
+				}
+				return $dt->format( 'Y-m-d' );
+			} catch ( \Exception $e ) {
+				// si ripiega su game_date
+			}
+		}
+		$g = substr( (string) ( $in['game_date'] ?? '' ), 0, 10 );
+		return preg_match( '/^\d{4}-\d{2}-\d{2}$/', $g ) ? $g : '';
 	}
 
 	/**
@@ -48,7 +124,10 @@ final class Pricing_Service {
 		$group    = $adults + $reduced;
 		$players  = $adults + $reduced + $free;
 
-		$ppa            = $this->price_per_adult( $group );
+		// §Myers a 25 € 2026-12-14 — stanza + giornata per la tariffa di stanza.
+		$room_id_q      = (int) ( $in['room_id'] ?? 0 );
+		$giornata_q     = $this->giornata_operativa( $in );
+		$ppa            = $this->price_per_adult( $group, $room_id_q, $giornata_q );
 		$child_reduced  = (int) em_setting( 'em_price_child_reduced', 1500 );
 		$subtotal       = $adults * $ppa + $reduced * $child_reduced;
 
@@ -103,6 +182,12 @@ final class Pricing_Service {
 		// sconto. event_discount alimenta il totale, celeb_eligible pilota il widget.
 		$threshold      = (int) em_setting( 'em_celebration_threshold', 6 );
 		$celeb_discount = (int) em_setting( 'em_celebration_discount', 2200 );
+		// §Myers a 25 € 2026-12-14 — il festeggiato non paga la SUA quota: nelle
+		// stanze con tariffa propria lo sconto sale a quella tariffa.
+		$floor_q = $this->room_price_floor( $room_id_q, $giornata_q );
+		if ( null !== $floor_q ) {
+			$celeb_discount = max( $celeb_discount, $floor_q );
+		}
 		$is_celebration = in_array( $event, self::CELEBRATIONS, true );
 		$celeb_eligible = $is_celebration && $players >= $threshold;
 		$event_discount = $celeb_eligible ? min( $subtotal, $celeb_discount ) : 0;

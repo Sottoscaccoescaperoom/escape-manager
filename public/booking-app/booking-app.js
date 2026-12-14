@@ -1092,6 +1092,9 @@ function Step4_Summary({ room, slot, participants, event, customer, onConfirm, o
 			// §Promo periodo — stanza + data del turno per lo sconto %.
 			room_id: room.room_id,
 			game_date: String(slot.start || '').slice(0, 10),
+			// §Myers a 25 € 2026-12-14 — l'orario intero serve per la giornata
+			// operativa (le fasce prima delle 05:00 sono della sera prima).
+			start_datetime: slot.start,
 		}).then(r => setQuote(r.data)).catch(e => setQerror(e.message || 'Errore nel calcolo')).finally(() => setQloading(false));
 	}, []);
 
