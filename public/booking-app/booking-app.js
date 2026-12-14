@@ -869,20 +869,34 @@ function Step2_Participants({ room, onNext, onBack }) {
 	const minCents = P.minCents > 0 ? P.minCents : 6000;
 	const minEur = Math.round(minCents / 100);
 	const minWillApply = subtotalCents > 0 && subtotalCents < minCents;
-	const valid = inRange && kidsOk;
+	/*
+	 * §Myers vietata ai minori di 14 2026-12-14 — «su Myers i minori di 14 anni
+	 * non possono entrare» (titolare). Se la stanza ha un'età minima sopra le
+	 * fasce ridotte (11+ = tariffa piena), ragazzi e bambini spariscono e gli
+	 * «adulti» diventano «dai N anni». Il server rifiuta comunque (422).
+	 */
+	const minAge = Number(room.minimum_age) || 0;
+	const soloDaEta = minAge > 10;
+	const valid = inRange && kidsOk && (!soloDaEta || (reduced === 0 && free === 0));
 
 	return html`
 		<div class="em-step2">
 			<h2>Quanti siete?</h2>
 			<p class="em-muted-p">Stanza <strong>${room.room_name}</strong> · ${room.min_players}-${room.max_players} giocatori</p>
 
-			${Counter({ label: 'Adulti', hint: '11+ anni · tariffa piena', value: adults, set: setAdults })}
-			${Counter({ label: 'Ragazzi *', hint: '7-10 anni · ridotto €15', value: reduced, set: setReduced })}
-			${Counter({ label: 'Bambini *', hint: '0-6 anni · gratis', value: free, set: setFree })}
+			${soloDaEta
+				? Counter({ label: 'Giocatori', hint: `dai ${minAge} anni in su`, value: adults, set: setAdults })
+				: Counter({ label: 'Adulti', hint: '11+ anni · tariffa piena', value: adults, set: setAdults })}
+			${!soloDaEta && Counter({ label: 'Ragazzi *', hint: '7-10 anni · ridotto €15', value: reduced, set: setReduced })}
+			${!soloDaEta && Counter({ label: 'Bambini *', hint: '0-6 anni · gratis', value: free, set: setFree })}
 
+			${soloDaEta ? html`
+			<div class="em-info-box em-info-warn">
+				🔞 <strong>${room.room_name}</strong> è <strong>vietata ai minori di ${minAge} anni</strong>: possono entrare solo giocatori dai ${minAge} anni in su. Il giorno del gioco potrebbe essere richiesto un documento d'identità.
+			</div>` : html`
 			<div class="em-info-box">
 				ℹ️ I bambini <strong>0-6 anni</strong> entrano <strong>gratis</strong>; i ragazzi <strong>7-10</strong> pagano un ridotto di <strong>€15</strong>; dagli <strong>11 anni</strong> tariffa piena. Il totale esatto lo vedi nel riepilogo.
-			</div>
+			</div>`}
 			${(reduced > 0 || free > 0) && html`
 				<div class="em-info-box em-info-warn">
 					<strong>* Documenti eventualmente richiesti:</strong> il giorno del gioco <em>potrebbero</em> essere richiesti i documenti d'identità dei minori per confermare la tariffa ridotta o l'ingresso gratuito.
@@ -899,7 +913,7 @@ function Step2_Participants({ room, onNext, onBack }) {
 
 			<div class="em-actions">
 				<button class="em-btn em-btn-secondary" onClick=${onBack}>Indietro</button>
-				<button class="em-btn em-btn-primary" disabled=${!valid} onClick=${() => onNext({ adults, children_reduced: reduced, children_free: free })}>Continua</button>
+				<button class="em-btn em-btn-primary" disabled=${!valid} onClick=${() => onNext({ adults, children_reduced: soloDaEta ? 0 : reduced, children_free: soloDaEta ? 0 : free })}>Continua</button>
 			</div>
 		</div>`;
 }

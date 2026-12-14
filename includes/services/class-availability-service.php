@@ -168,6 +168,9 @@ final class Availability_Service {
 				'room_slug'        => $room['slug'],
 				'duration_minutes' => $duration,
 				'min_players'      => (int) $room['min_players'],
+				// §Myers vietata ai minori di 14 2026-12-14 — il widget nasconde
+				// ragazzi e bambini quando l'età minima supera le fasce ridotte.
+				'minimum_age'      => isset( $room['minimum_age'] ) && '' !== (string) $room['minimum_age'] ? (int) $room['minimum_age'] : null,
 				'max_players'      => (int) $room['max_players'],
 				'difficulty'       => isset( $room['difficulty'] ) && '' !== $room['difficulty'] ? (int) $room['difficulty'] : null,
 				// §SLOGAN 2026-07-14 — Frase "spot" tipo trailer (campo `teaser`),

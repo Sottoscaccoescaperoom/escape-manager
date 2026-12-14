@@ -99,6 +99,17 @@ final class Booking_Service {
 			), array( 'status' => 422 ) );
 		}
 
+		// §Myers vietata ai minori di 14 2026-12-14 — stanza con età minima
+		// sopra le fasce ridotte (11+ = tariffa piena): niente ragazzi né bambini.
+		$eta_minima = (int) ( $room['minimum_age'] ?? 0 );
+		if ( $eta_minima > 10 && ( $reduced + $free ) > 0 ) {
+			return new \WP_Error( 'UNDER_MINIMUM_AGE', sprintf(
+				/* translators: %d: età minima */
+				__( 'Questa stanza è vietata ai minori di %d anni: non si possono prenotare ragazzi o bambini.', 'escape-manager' ),
+				$eta_minima
+			), array( 'status' => 422 ) );
+		}
+
 		$customer_id = $this->customers->find_or_create( $customer_data );
 
 		$event_type = (string) ( $payload['event_type'] ?? 'standard' );
